@@ -81,7 +81,7 @@ class StreamingConv1d(StatefulModule):
         dilation = self.conv.dilation[0]
         return (self._kernel_size - 1) * dilation + 1  # effective kernel size with dilations
 
-    def init_state(self, batch_size: int, sequence_length: int) -> dict[str, torch.Tensor]:
+    def init_state(self, batch_size: torch.tensor, sequence_length: int) -> dict[str, torch.Tensor]:
         stride = self._stride
         # Effective kernel size accounting for dilation.
         kernel = self._effective_kernel_size
