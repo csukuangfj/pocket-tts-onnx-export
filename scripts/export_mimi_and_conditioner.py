@@ -324,16 +324,28 @@ def export_models(output_dir="onnx_models", weights_path="weights/tts_b6369a24.s
     
     encoder_onnx_path = os.path.join(output_dir, "mimi_encoder.onnx")
     
+    #  torch.onnx.export(
+    #      mimi_encoder_wrapper,
+    #      (dummy_audio,),
+    #      encoder_onnx_path,
+    #      input_names=["audio"],
+    #      output_names=["latents"],
+    #      dynamic_shapes={"audio": {2: "audio_len"}},
+    #      opset_version=14,
+    #      dynamo=True,
+    #      external_data=False
+    #  )
     torch.onnx.export(
         mimi_encoder_wrapper,
         (dummy_audio,),
         encoder_onnx_path,
         input_names=["audio"],
         output_names=["latents"],
-        dynamic_shapes={"audio": {2: "audio_len"}},
-        opset_version=17,
-        dynamo=True,
-        external_data=False
+        dynamic_axes={
+            "audio": {2: "audio_len"},
+            "latents": {2: "latent_len"},
+        },
+        opset_version=14,
     )
     print(f"Mimi Encoder exported to {encoder_onnx_path}")
     
@@ -349,17 +361,30 @@ def export_models(output_dir="onnx_models", weights_path="weights/tts_b6369a24.s
     
     conditioner_onnx_path = os.path.join(output_dir, "text_conditioner.onnx")
     
+    #  torch.onnx.export(
+    #      text_conditioner_wrapper,
+    #      (dummy_tokens,),
+    #      conditioner_onnx_path,
+    #      input_names=["token_ids"],
+    #      output_names=["embeddings"],
+    #      dynamic_shapes={"token_ids": {1: "seq_len"}},
+    #      opset_version=14,
+    #      dynamo=True,
+    #      external_data=False
+    #  )
     torch.onnx.export(
         text_conditioner_wrapper,
         (dummy_tokens,),
         conditioner_onnx_path,
         input_names=["token_ids"],
         output_names=["embeddings"],
-        dynamic_shapes={"token_ids": {1: "seq_len"}},
-        opset_version=17,
-        dynamo=True,
-        external_data=False
+        dynamic_axes={
+            "token_ids": {1: "seq_len"},
+            "embeddings": {1: "seq_len"},
+        },
+        opset_version=14,
     )
+
     print(f"Text Conditioner exported to {conditioner_onnx_path}")
     
     # Initialize state with static size sufficient for expected usage
@@ -405,7 +430,7 @@ def export_models(output_dir="onnx_models", weights_path="weights/tts_b6369a24.s
         input_names=mimi_input_names,
         output_names=mimi_output_names,
         dynamic_axes=mimi_dynamic_axes,
-        opset_version=17,
+        opset_version=14,
         dynamo=False
     )
     print(f"Mimi exported to {mimi_onnx_path}")
