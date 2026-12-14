@@ -280,10 +280,10 @@ from onnx_export.wrappers import FlowLMWrapper, MimiWrapper, MimiEncoderWrapper,
 from pocket_tts.modules import conv
 import math
 def patched_get_extra_padding(x, kernel_size, stride, padding_total=0):
+    # Same as ideal_length - length, but math.ceil() would bake the length
+    # of the dummy input into the traced graph and crop longer inputs
     length = x.shape[-1]
-    n_frames = (length - kernel_size + padding_total) / stride + 1
-    ideal_length = (math.ceil(n_frames) - 1) * stride + (kernel_size - padding_total)
-    return ideal_length - length
+    return (kernel_size - padding_total - length) % stride
 conv.get_extra_padding_for_conv1d = patched_get_extra_padding
 
 def export_models(output_dir="onnx_models", weights_path="weights/tts_b6369a24.safetensors"):
@@ -450,25 +450,37 @@ def verify_export(flow_lm_path, mimi_path, tts_model, output_dir="onnx_models"):
         print("Verifying Mimi Encoder...")
         ort_encoder = ort.InferenceSession(encoder_path)
         
-        # Test audio input
-        test_audio = torch.randn(1, 1, 24000)  # 1 second
-        
-        # PyTorch run
         encoder_wrapper = MimiEncoderWrapper(
             tts_model.mimi,
             speaker_proj_weight=tts_model.flow_lm.speaker_proj_weight
         )
-        with torch.no_grad():
-            pt_encoder_out = encoder_wrapper(test_audio)
-        
-        # ONNX run
-        onnx_encoder_out = ort_encoder.run(None, {"audio": test_audio.numpy()})[0]
-        
-        np.testing.assert_allclose(
-            pt_encoder_out.numpy(), onnx_encoder_out, 
-            rtol=1e-4, atol=1e-4
-        )
-        print("Mimi Encoder output matches!")
+
+        # Check that the input length is not baked into the graph
+        frame_size = tts_model.mimi.frame_size
+        for num_seconds in [1, 3, 10]:
+            num_samples = num_seconds * 24000
+            test_audio = torch.randn(1, 1, num_samples)
+
+            # PyTorch run
+            with torch.no_grad():
+                pt_encoder_out = encoder_wrapper(test_audio)
+
+            # ONNX run
+            onnx_encoder_out = ort_encoder.run(None, {"audio": test_audio.numpy()})[0]
+
+            expected_num_frames = math.ceil(num_samples / frame_size)
+            assert onnx_encoder_out.shape[1] == expected_num_frames, (
+                num_seconds,
+                onnx_encoder_out.shape,
+                expected_num_frames,
+            )
+
+            np.testing.assert_allclose(
+                pt_encoder_out.numpy(), onnx_encoder_out,
+                rtol=1e-4, atol=1e-4
+            )
+            print(f"Mimi Encoder output matches for {num_seconds}s input "
+                  f"({onnx_encoder_out.shape[1]} frames)!")
     
     if os.path.exists(conditioner_path):
         # ---------------------------------------------------------
